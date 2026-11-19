@@ -1,10 +1,10 @@
-# 🐉 HYdra v1.0.0 🐉 
+# 🐉 HYdra v1.0.1 🐉 
 
 Automated pipeline for dimensionallity reduction analysis
 
 ## Install
 ```bash
-git clone https://github.com/matheusmeteoro/hydra
+git clone https://github.com/matheusmeteoro/HYdra
 cd hydra
 python3 -m venv .venv
 source .venv/bin/activate
@@ -19,7 +19,7 @@ The hydra.py need a catalogue in the configuration file, make one first.
 
 ## Run EXAMPLE
 ```bash
-python3 hydra-stable-100.py --config example.ini
+python3 hydra-stable-101.py --config example.ini
 ```
 
 ## To create plots
