@@ -427,6 +427,8 @@ def main():
             iqr_val = iqr_winsor[feat]
             f.write(f"{feat:<14} | {p1_val:<12.6f} | {p99_val:<12.6f} | {med_val:<12.6f} | {iqr_val:.6f}\n")
 
+        f.write("\nPCA MEAN VECTOR (media de x_proc subtraida antes da projecao):\n")
+        f.write(", ".join(f"{feat}={pca_main.mean_[idx_f]:.6f}" for idx_f, feat in enumerate(features_presentes)) + "\n")   
 
         # === 2. IMPORTANCIA DAS FEATURES ===
         f.write(f"\n\n2. IMPORTANCIA DAS FEATURES (K = {K} PCs)\n")
