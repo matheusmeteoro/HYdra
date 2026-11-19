@@ -18,7 +18,7 @@ from sklearn.manifold import trustworthiness
 from kneed import KneeLocator
 from umap import UMAP
 
-HYDRA_VERSION = "100"
+HYDRA_VERSION = "101"
 
 # Esconde só o ruído conhecido; o resto dos avisos continua aparecendo
 warnings.filterwarnings('ignore', category=FutureWarning)
@@ -144,10 +144,15 @@ def main():
     lower = x_tab.quantile(0.01)
     upper = x_tab.quantile(0.99)
     x_winsor = x_tab.clip(lower=lower, upper=upper, axis=1)
-    
+    q25 = x_winsor.quantile(0.25)
+    q75 = x_winsor.quantile(0.75)
+    iqr_winsor = q75 - q25
+
     scaler = RobustScaler(with_centering=True, with_scaling=True) 
     x_proc = scaler.fit_transform(x_winsor)
     n_samples, n_features = x_proc.shape
+
+
 
     # ================= PCA E BOOTSTRAP =================
     print(f"{RED}Executing PCA and Bootstrap...")
@@ -410,6 +415,19 @@ def main():
         f.write("VIF por feature (>10 = redundante): ")
         f.write(", ".join(f"{features_presentes[j]}={vif[j]:.2f}" for j in np.argsort(vif)[::-1]) + "\n")
 
+        # === 1B. PRE-PROCESSAMENTO ===
+        f.write("\n\n1B. PRE-PROCESSAMENTO (WINSORIZE E ROBUST SCALER)\n")
+        f.write(f"{'-'*95}\n")
+        f.write(f"{'FEATURE':<14} | {'P1 (MIN)':<12} | {'P99 (MAX)':<12} | {'MEDIANA':<12} | {'IQR (Q75-Q25)'}\n")
+        f.write(f"{'-'*95}\n")
+        for idx_f, feat in enumerate(features_presentes):
+            p1_val = lower[feat]
+            p99_val = upper[feat]
+            med_val = scaler.center_[idx_f]
+            iqr_val = iqr_winsor[feat]
+            f.write(f"{feat:<14} | {p1_val:<12.6f} | {p99_val:<12.6f} | {med_val:<12.6f} | {iqr_val:.6f}\n")
+
+
         # === 2. IMPORTANCIA DAS FEATURES ===
         f.write(f"\n\n2. IMPORTANCIA DAS FEATURES (K = {K} PCs)\n")
         f.write("Peso pond. = soma(loading^2 * var. da PC) nas K PCs. Peso abs. = soma(|loading|) nas K PCs. Ambos normalizados p/ 100%.\n")
@@ -444,15 +462,18 @@ def main():
             drivers = ", ".join([features_presentes[j] for j in np.argsort(np.abs(pca_main.components_[i]))[::-1][:3]])
             f.write(f"{i+1:<4} | {v_pct:<8.2f} | ±{v_err:<9.2f} | {c_pct:<8.2f} | {pca_main.explained_variance_[i]:<10.4f} | {v_pct/(v_err+1e-9):<9.1f} | {drivers}\n")
 
-        # === 4. LOADINGS ===
-        f.write(f"\n\n4. COMPOSICAO DAS PCs (loadings com |peso| >= 0.20, ± = erro bootstrap)\n")
+        # === 4. LOADINGS (TODAS AS PCs E TODOS OS VALORES) ===
+        f.write(f"\n\n4. COMPOSICAO DAS PCs (todos os loadings, ± = erro bootstrap)\n")
         f.write(f"{'-'*80}\n")
-        for i in range(k_escolhido):
+        for i in range(n_pcs_total):
             f.write(f" PC{i+1} =\n")
-            params = sorted([(pca_main.components_[i][j], features_presentes[j], loadings_std[i][j]) for j in range(len(features_presentes))], key=lambda x: abs(x[0]), reverse=True)
+            params = sorted(
+                [(pca_main.components_[i][j], features_presentes[j], loadings_std[i][j]) for j in range(len(features_presentes))],
+                key=lambda x: abs(x[0]),
+                reverse=True
+            )
             for w, n, e in params:
-                if abs(w) >= 0.20:
-                    f.write(f"      {'+' if w >= 0 else '-'} ({abs(w):.3f} ± {e:.3f}) * {n}\n")
+                f.write(f"      {'+' if w >= 0 else '-'} ({abs(w):.4f} ± {e:.4f}) * {n}\n")
 
         # === 5. UMAP ===
         f.write(f"\n\n5. UMAP (3D)\n")
