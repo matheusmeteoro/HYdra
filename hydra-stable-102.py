@@ -18,7 +18,7 @@ from sklearn.manifold import trustworthiness
 from kneed import KneeLocator
 from umap import UMAP
 
-HYDRA_VERSION = "101"
+HYDRA_VERSION = "102"
 
 # Esconde só o ruído conhecido; o resto dos avisos continua aparecendo
 warnings.filterwarnings('ignore', category=FutureWarning)
