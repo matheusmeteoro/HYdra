@@ -295,13 +295,14 @@ def main():
 
     # ================= UMAP 3D & TOPOLOGIA =================
     
-    df_umap_final = pd.DataFrame(index=x_tab.index)
-    df_umap_master = pd.DataFrame(index=x_tab.index)  # o que vai para o CSV master
-    n_samp, n_trust = 0, 0
+    df_umap_master = pd.DataFrame(index=x_tab.index)
+    df_rank_trust = pd.DataFrame()
+    df_rank_spearman = pd.DataFrame()
+    n_samp, n_trust, score_trust, score_spearman_umap = 0, 0, 0.0, 0.0
+
     if RUN_UMAP:
         print(f"{RED}Executing Manifold UMAP in 3D and Validating Topology...")
         
-        # Métricas comparam o UMAP com o espaço COMPLETO (x_proc), não só com as K PCs
         n_samp = min(3000, n_samples)
         idx_rnd = rng.choice(n_samples, n_samp, replace=False)
         n_trust = max(1, min(15, (n_samp - 1) // 2))
@@ -312,7 +313,6 @@ def main():
             n_neighbors_list = [int(x.strip()) for x in cfg['UMAP'].get('n_neighbors_list', '15, 30').split(',')]
             min_dist_list = [float(x.strip()) for x in cfg['UMAP'].get('min_dist_list', '0.1, 0.3').split(',')]
             
-            df_umap_all = pd.DataFrame(index=x_tab.index)
             resultados_metricas = []
 
             for n_n in n_neighbors_list:
@@ -321,9 +321,10 @@ def main():
                     reducer = UMAP(n_neighbors=n_n, min_dist=m_d, n_components=3, random_state=SEED)
                     umap_emb = reducer.fit_transform(x_transform_main[:, :k_escolhido])
                     
-                    df_umap_all[f'UMAP1_{tag}'] = umap_emb[:, 0]
-                    df_umap_all[f'UMAP2_{tag}'] = umap_emb[:, 1]
-                    df_umap_all[f'UMAP3_{tag}'] = umap_emb[:, 2]
+                    # Salva direto no DataFrame que vai para o CSV principal com o nome completo
+                    df_umap_master[f'UMAP1_{tag}'] = umap_emb[:, 0]
+                    df_umap_master[f'UMAP2_{tag}'] = umap_emb[:, 1]
+                    df_umap_master[f'UMAP3_{tag}'] = umap_emb[:, 2]
 
                     umap_amostra = umap_emb[idx_rnd]
                     
@@ -339,36 +340,36 @@ def main():
                         'col_tag': tag
                     })
             
-            df_umap_final = df_umap_all
-            df_resultados = pd.DataFrame(resultados_metricas).sort_values(by='Trustworthiness', ascending=False)
-            
-            df_umap_final.to_csv(os.path.join(TABLES_DIR, 'coordenadas_todos_os_umaps.csv'))
-            df_resultados.to_csv(os.path.join(TABLES_DIR, 'ranking_metricas_umap.csv'), index=False)
+            df_base_metricas = pd.DataFrame(resultados_metricas)
+            df_rank_trust = df_base_metricas.sort_values(by='Trustworthiness', ascending=False).reset_index(drop=True)
+            df_rank_spearman = df_base_metricas.sort_values(by='Spearman_Rho', ascending=False).reset_index(drop=True)
 
-            # Master recebe só o melhor UMAP do grid (os outros ficam em coordenadas_todos_os_umaps.csv)
-            tag_melhor = df_resultados.iloc[0]['col_tag']
-            df_umap_master = df_umap_all[[f'UMAP{j}_{tag_melhor}' for j in (1, 2, 3)]].copy()
-            df_umap_master.columns = ['UMAP1', 'UMAP2', 'UMAP3']
+            # Mantém o ranking_metricas_umap.csv se você ainda quiser consultar depois
+            df_rank_trust.to_csv(os.path.join(TABLES_DIR, 'ranking_metricas_umap.csv'), index=False)
+
+            melhor_t = df_rank_trust.iloc[0]
+            melhor_s = df_rank_spearman.iloc[0]
+            print(f"{RED}Top Trustworthiness: {melhor_t['col_tag']} ({melhor_t['Trustworthiness']:.4f}) | Top Spearman: {melhor_s['col_tag']} ({melhor_s['Spearman_Rho']:.4f})")
 
         else:
             n_n = int(cfg.get('UMAP', 'n_neighbors', fallback=30))
             m_d = float(cfg.get('UMAP', 'min_dist', fallback=0.1))
+            tag = f"n{n_n}_d{m_d}"
             
             reducer = UMAP(n_neighbors=n_n, min_dist=m_d, n_components=3, random_state=SEED)
             emb_for_metric = reducer.fit_transform(x_transform_main[:, :k_escolhido])
             
-            df_umap_final = pd.DataFrame(emb_for_metric, columns=['UMAP1', 'UMAP2', 'UMAP3'], index=x_tab.index)
-            df_umap_master = df_umap_final
+            df_umap_master[f'UMAP1_{tag}'] = emb_for_metric[:, 0]
+            df_umap_master[f'UMAP2_{tag}'] = emb_for_metric[:, 1]
+            df_umap_master[f'UMAP3_{tag}'] = emb_for_metric[:, 2]
             
             umap_amostra = emb_for_metric[idx_rnd]
             score_trust = trustworthiness(dados_originais_amostra, umap_amostra, n_neighbors=n_trust)
             dist_emb = pdist(umap_amostra)
             score_spearman_umap, _ = spearmanr(dist_orig, dist_emb)
-
-            df_umap_final.to_csv(os.path.join(TABLES_DIR, 'coordenadas_umap_unico.csv'))
     else:
         print(f"{RED}Skipping UMAP calculation as per configuration...")
-
+        
     # ================= CSV MASTER INTEGRADO =================
     print(f"{RED}Making final csv...")
     
@@ -485,30 +486,37 @@ def main():
             if k_escolhido <= 3:
                 f.write("ATENCAO - K <= 3: o UMAP vai de K dimensoes para 3, quase nao reduz nada.\n")
             f.write(f"Trustworthiness = preservacao da vizinhanca local (n_neighbors = {n_trust}; bom > 0.85).\n")
-            f.write("Spearman = correlacao entre distancias originais e do UMAP (preservacao global).\n\n")
+            f.write("Spearman = correlacao entre distancias originais e do UMAP (preservacao global).\n")
+            f.write(f"Coordenadas salvas diretamente no CSV principal ({os.path.basename(caminho_master)}) com sufixo _n<nn>_d<md>.\n\n")
             
             if RUN_GRID_UMAP:
-                f.write("Modo: grid search (CSV master recebe so o melhor; todos em coordenadas_todos_os_umaps.csv)\n\n")
-                melhor_teste = df_resultados.iloc[0]
-                f.write("Melhor combinacao:\n")
-                f.write(f"  n_neighbors:     {int(melhor_teste['n_neighbors'])}\n")
-                f.write(f"  min_dist:        {melhor_teste['min_dist']}\n")
-                f.write(f"  Trustworthiness: {melhor_teste['Trustworthiness']:.4f}\n")
-                f.write(f"  Spearman:        {melhor_teste['Spearman_Rho']:.4f}\n\n")
+                f.write("Modo: grid search (todas as combinacoes incluídas no CSV principal)\n\n")
+                
+                melhor_trust = df_rank_trust.iloc[0]
+                melhor_spear = df_rank_spearman.iloc[0]
+                f.write(f"Melhor Trustworthiness: {melhor_trust['col_tag']} (n_neighbors={int(melhor_trust['n_neighbors'])}, min_dist={melhor_trust['min_dist']}) -> Trust={melhor_trust['Trustworthiness']:.4f} | Spearman={melhor_trust['Spearman_Rho']:.4f}\n")
+                f.write(f"Melhor Spearman:        {melhor_spear['col_tag']} (n_neighbors={int(melhor_spear['n_neighbors'])}, min_dist={melhor_spear['min_dist']}) -> Spearman={melhor_spear['Spearman_Rho']:.4f} | Trust={melhor_spear['Trustworthiness']:.4f}\n\n")
 
-                f.write("Todos os testes:\n")
-                f.write(f" {'n_neighbors':<12} | {'min_dist':<9} | {'Trustworthiness':<16} | {'Spearman'}\n")
-                f.write(f" {'-'*55}\n")
-                for _, row in df_resultados.iterrows():
-                    f.write(f" {int(row['n_neighbors']):<12} | {row['min_dist']:<9.2f} | {row['Trustworthiness']:<16.4f} | {row['Spearman_Rho']:.4f}\n")
+                f.write("--- RANKING 1: MELHOR TRUSTWORTHINESS (VIZINHANÇA LOCAL) ---\n")
+                f.write(f" {'#':<3} | {'TAG':<14} | {'n_neighbors':<12} | {'min_dist':<9} | {'Trustworthiness':<16} | {'Spearman'}\n")
+                f.write(f" {'-'*76}\n")
+                for idx_r, row in df_rank_trust.iterrows():
+                    f.write(f" {idx_r+1:<3} | {row['col_tag']:<14} | {int(row['n_neighbors']):<12} | {row['min_dist']:<9} | {row['Trustworthiness']:<16.4f} | {row['Spearman_Rho']:.4f}\n")
+
+                f.write("\n--- RANKING 2: MELHOR SPEARMAN (ESTRUTURA GLOBAL) ---\n")
+                f.write(f" {'#':<3} | {'TAG':<14} | {'n_neighbors':<12} | {'min_dist':<9} | {'Spearman':<16} | {'Trustworthiness'}\n")
+                f.write(f" {'-'*76}\n")
+                for idx_r, row in df_rank_spearman.iterrows():
+                    f.write(f" {idx_r+1:<3} | {row['col_tag']:<14} | {int(row['n_neighbors']):<12} | {row['min_dist']:<9} | {row['Spearman_Rho']:<16.4f} | {row['Trustworthiness']:.4f}\n")
             else:
                 f.write("Modo: execucao unica\n")
+                f.write(f"Colunas geradas: UMAP1_{tag}, UMAP2_{tag}, UMAP3_{tag}\n")
                 f.write(f"n_neighbors = {n_n} | min_dist = {m_d}\n")
                 f.write(f"Trustworthiness: {score_trust:.4f}\n")
                 f.write(f"Spearman:        {score_spearman_umap:.4f}\n")
         else:
             f.write("UMAP desligado (run_umap=False).\n")
-
+            
         # === 6. TEMPO ===
         seg = int(time.time() - start_mission_time)
         duracao = f"{seg // 3600:02d}:{(seg % 3600) // 60:02d}:{seg % 60:02d}"
