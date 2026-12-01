@@ -1,4 +1,4 @@
-# 🐉 HYdra v1.0.1 🐉 
+# 🐉 HYdra v1.0.2 🐉 
 
 Automated pipeline for dimensionallity reduction analysis
 
@@ -19,7 +19,7 @@ The hydra.py need a catalogue in the configuration file, make one first.
 
 ## Run EXAMPLE
 ```bash
-python3 hydra-stable-101.py --config example.ini
+python3 hydra-stable-102.py --config example.ini
 ```
 
 ## To create plots
