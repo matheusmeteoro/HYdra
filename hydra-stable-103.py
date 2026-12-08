@@ -18,7 +18,7 @@ from sklearn.manifold import trustworthiness
 from kneed import KneeLocator
 from umap import UMAP
 
-HYDRA_VERSION = "102"
+HYDRA_VERSION = "103"
 
 # Esconde só o ruído conhecido; o resto dos avisos continua aparecendo
 warnings.filterwarnings('ignore', category=FutureWarning)
@@ -457,13 +457,20 @@ def main():
         f.write(f"RMSE de reconstrucao:  {rmse_pc1:.4f} (1 PC) -> {rmse_final_k:.4f} (K PCs)\n")
         f.write(f"Var/Erro medio (K PCs): {razao_var_erro:.2f}\n")
         
-        f.write(f"\n{'PC':<4} | {'VAR %':<8} | {'ERRO BOOT':<10} | {'CUMUL %':<8} | {'AUTOVALOR':<10} | {'VAR/ERRO':<9} | {'3 FEATURES MAIS PESADAS'}\n")
-        f.write(f"{'-'*110}\n")
-        for i in range(k_escolhido):
+        f.write(f"\n{'PC':<6} | {'VAR %':<8} | {'ERRO BOOT':<10} | {'CUMUL %':<8} | {'AUTOVALOR':<10} | {'VAR/ERRO':<9} | {'3 FEATURES MAIS PESADAS'}\n")
+        f.write(f"{'-'*112}\n")
+        for i in range(n_pcs_total):
             v_pct, v_err = pca_main.explained_variance_ratio_[i] * 100, var_std[i] * 100
-            c_pct = np.sum(pca_main.explained_variance_ratio_[:i+1]) * 100
+            c_pct = var_acumulada_main[i] * 100
             drivers = ", ".join([features_presentes[j] for j in np.argsort(np.abs(pca_main.components_[i]))[::-1][:3]])
-            f.write(f"{i+1:<4} | {v_pct:<8.2f} | ±{v_err:<9.2f} | {c_pct:<8.2f} | {pca_main.explained_variance_[i]:<10.4f} | {v_pct/(v_err+1e-9):<9.1f} | {drivers}\n")
+            
+            # Marca com '*' as PCs que ficaram dentro do corte K
+            pc_label = f"PC{i+1}*" if i < k_escolhido else f"PC{i+1}"
+            f.write(f"{pc_label:<6} | {v_pct:<8.2f} | ±{v_err:<9.2f} | {c_pct:<8.2f} | {pca_main.explained_variance_[i]:<10.4f} | {v_pct/(v_err+1e-9):<9.1f} | {drivers}\n")
+            
+            # Insere linha divisória exatamente após a última PC selecionada (K)
+            if i == k_escolhido - 1 and k_escolhido < n_pcs_total:
+                f.write(f"{'-'*42} CORTE K = {k_escolhido} (PCs RETIDAS ACIMA) {'-'*41}\n")
 
         # === 4. LOADINGS (TODAS AS PCs E TODOS OS VALORES) ===
         f.write(f"\n\n4. COMPOSICAO DAS PCs (todos os loadings, ± = erro bootstrap)\n")
